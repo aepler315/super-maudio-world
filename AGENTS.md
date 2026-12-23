@@ -8,3 +8,11 @@
 - Audio stays on the user's computer. No network calls.
 - `CONTRACT.md` is the interface a place or a performer must satisfy.
 - After a change run `npm run build` and look at the start, middle and end of all three demo songs.
+
+## Graphic style (owner's decision, December 2026)
+
+The first illustrated pixel-art look was rejected as too busy, too nauseating and too authored. These rules replace it.
+
+- It must feel discovered rather than authored: set up a process, let the sound drive it, and show what it leaves behind. Never draw a picture of an idea.
+- Not cute and not cartoon.
+- Calm to watch and uncluttered.
