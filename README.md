@@ -35,4 +35,4 @@ Songs can be 4 seconds to 20 minutes long. The audio never leaves your computer.
 | `src/render` | drawing |
 | `src/app` | page, player, recorder |
 | `compose` | the scores of the three demo songs, written as code |
-| `preview` | pictures and a film made by the app |
+| `preview` | pictures made by the app |
