@@ -1,5 +1,5 @@
-// The sound (decode, clock, transport) and the controls that drive it (pixel type, icons, buttons, the serpent seek bar).
-import { px, mix, clamp, lerp } from '../art/px.js';
+// The sound (decode, clock, player) and the controls that drive it.
+import { clamp } from '../core/math.js';
 
 /* ------------------------------------------------------------------ errors and watchdogs */
 export class UserError extends Error { constructor(title, body) { super(title); this.body = body; } }
@@ -13,7 +13,7 @@ export function watchdog(ms, onQuiet) {
 
 /* ------------------------------------------------------------------ decoding */
 export const MAX_SECONDS = 20 * 60, MIN_SECONDS = 4;
-const TOO_LONG = () => new UserError('That one is over 20 minutes', 'Twenty minutes is the longest journey the three can plan. Try a shorter song or a trimmed copy.');
+const TOO_LONG = () => new UserError('That one is over 20 minutes', 'Twenty minutes is the limit. Try a shorter song or a trimmed copy.');
 const has = (bytes, text) => { const n = text.length, a = text.charCodeAt(0); outer: for (let i = bytes.indexOf(a); i >= 0 && i <= bytes.length - n; i = bytes.indexOf(a, i + 1)) { for (let k = 1; k < n; k++) if (bytes[i + k] !== text.charCodeAt(k)) continue outer; return true; } return false; };
 /** After a failed decode, read the container to tell "no sound inside" from "cannot read this". */
 async function whyNot(blob) {
@@ -38,7 +38,7 @@ export async function decode(blob, rate) {
   let buffer; try { buffer = await new Off(2, 1, rate).decodeAudioData(bytes); } catch { throw await whyNot(blob); }
   if (!buffer || !buffer.length || !buffer.numberOfChannels) throw new UserError('There is no sound in that file', 'It opened, and the audio track had nothing in it.');
   if (buffer.duration > MAX_SECONDS + 1) throw TOO_LONG();
-  if (buffer.duration < MIN_SECONDS) throw new UserError('That one is very short', `The three need at least ${MIN_SECONDS} seconds to get going. Try a longer piece.`);
+  if (buffer.duration < MIN_SECONDS) throw new UserError('That one is very short', `It takes at least ${MIN_SECONDS} seconds of sound to move the ground. Try a longer piece.`);
   return buffer;
 }
 
@@ -104,113 +104,41 @@ export class Player {
   }
 }
 
-/* ------------------------------------------------------------------ pixel lettering: first digit = top row, 7 rows above the baseline, 2 below */
-const G = {
-  A: '0.###./#...#/#...#/#####/#...#/#...#/#...#', B: '0####./#...#/#...#/####./#...#/#...#/####.', C: '0.####/#..../#..../#..../#..../#..../.####', D: '0####./#...#/#...#/#...#/#...#/#...#/####.', E: '0####/#.../#.../###./#.../#.../####', F: '0####/#.../#.../###./#.../#.../#...',
-  G: '0.####/#..../#..../#..##/#...#/#...#/.###.', H: '0#...#/#...#/#...#/#####/#...#/#...#/#...#', I: '0###/.#./.#./.#./.#./.#./###', J: '0..##/...#/...#/...#/...#/#..#/.##.', K: '0#...#/#..#./#.#../##.../#.#../#..#./#...#', L: '0#.../#.../#.../#.../#.../#.../####', M: '0#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#',
-  N: '0#...#/##..#/#.#.#/#.#.#/#..##/#...#/#...#', O: '0.###./#...#/#...#/#...#/#...#/#...#/.###.', P: '0####./#...#/#...#/####./#..../#..../#....', Q: '0.###./#...#/#...#/#...#/#.#.#/#..#./.##.#', R: '0####./#...#/#...#/####./#.#../#..#./#...#', S: '0.####/#..../#..../.###./....#/....#/####.', T: '0#####/..#../..#../..#../..#../..#../..#..',
-  U: '0#...#/#...#/#...#/#...#/#...#/#...#/.###.', V: '0#...#/#...#/#...#/#...#/.#.#./.#.#./..#..', W: '0#...#/#...#/#...#/#.#.#/#.#.#/##.##/#...#', X: '0#...#/#...#/.#.#./..#../.#.#./#...#/#...#', Y: '0#...#/#...#/.#.#./..#../..#../..#../..#..', Z: '0#####/....#/...#./..#../.#.../#..../#####',
-  a: '2.##./...#/.###/#..#/.###', b: '0#.../#.../###./#..#/#..#/#..#/###.', c: '2.##/#../#../#../.##', d: '0...#/...#/.###/#..#/#..#/#..#/.###', e: '2.##./#..#/####/#.../.###', f: '0.##/#../###/#../#../#../#..', g: '2.###/#..#/#..#/.###/...#/.##.', h: '0#.../#.../###./#..#/#..#/#..#/#..#', i: '0#/./#/#/#/#/#', j: '0.#/../.#/.#/.#/.#/.#/#.',
-  k: '0#.../#.../#..#/#.#./##../#.#./#..#', l: '0#/#/#/#/#/#/#', m: '2####./#.#.#/#.#.#/#.#.#/#.#.#', n: '2###./#..#/#..#/#..#/#..#', o: '2.##./#..#/#..#/#..#/.##.', p: '2###./#..#/#..#/#..#/###./#.../#...', q: '2.###/#..#/#..#/#..#/.###/...#/...#', r: '2#.#/##./#../#../#..', s: '2.###/#.../.##./...#/###.', t: '0.#./.#./###/.#./.#./.#./.##',
-  u: '2#..#/#..#/#..#/#..#/.###', v: '2#...#/#...#/.#.#./.#.#./..#..', w: '2#...#/#.#.#/#.#.#/#.#.#/.#.#.', x: '2#..#/#..#/.##./#..#/#..#', y: '2#..#/#..#/#..#/#..#/.###/...#/.##.', z: '2####/..#./.#../#.../####', '.': '6#', ',': '6.#/#.', "'": '0#/#', '?': '0.##./#..#/...#/..#./.#../..../.#..', '!': '0#/#/#/#/#/./#', '-': '4###',
-};
-export const textWidth = s => [...s].reduce((w, c) => w + (c === ' ' ? 3 : (G[c] || G['-']).slice(1).split('/')[0].length + 1), -1);
-export function text(p, s, x, y, col, z = 1) { for (const c of s) { if (c === ' ') { x += 3 * z; continue; } const g = G[c] || G['-'], rows = g.slice(1).split('/'); rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') p.rect(x + i * z, y + (j + +g[0]) * z, z, z, col); }); x += (rows[0].length + 1) * z; } return p; }
-
-/* ------------------------------------------------------------------ icons, 13 x 13. # cream, o accent */
+/* ------------------------------------------------------------------ controls */
 const ICONS = {
-  play: '............./...##......../...####....../...######..../...########../...#########./...#########./...########../...######..../...####....../...##......../............./.............',
-  pause: '............./..####.####../..####.####../..####.####../..####.####../..####.####../..####.####../..####.####../..####.####../..####.####../..####.####../............./.............',
-  restart: '............./............./.##......##../.##....####../.##..######../.##.#######../.##.#######../.##..######../.##....####../.##......##../............./............./.............',
-  map: '............./.###.....###./.###.###.###./.###.###.#o#./.###.###.ooo./.###.##o.#o#./.##o.o##.###./.#o#.###.###./.###.###.###./.###.###.###./.....###...../............./.............',
-  sound: '............./......#....../.....##...o../....###....o./.######..o.o./.######..o.o./.######..o.o./.######..o.o./....###....o./.....##...o../......#....../............./.............',
-  mute: '............./......#....../.....##....../....###....../.######.o...o/.######..o.o./.######...o../.######..o.o./....###.o...o/.....##....../......#....../............./.............',
-  record: '............./....#####..../..##.....##../..#..ooo..#../.#..ooooo..#./.#.ooooooo.#./.#.ooooooo.#./.#.ooooooo.#./.#..ooooo..#./..#..ooo..#../..##.....##../....#####..../.............',
-  stop: '............./....#####..../..##.....##../..#.......#../.#..ooooo..#./.#..ooooo..#./.#..ooooo..#./.#..ooooo..#./.#..ooooo..#./..#.......#../..##.....##../....#####..../.............',
-  save: '............./############./#..........#./#......oo..#./#......oo..#./#..#.......#./#.###..#...#./#########..#./###########../############./............./............./.............',
-  open: '............./.####......../######......./##########.../##......##.../##..oooooooo./##.oooooooo../##.oooooooo../#.oooooooo.../#.oooooooo.../ooooooooo..../............./.............',
-  full: '............./.####...####./.#.........#./.#.........#./.#..ooooo..#./....ooooo..../....ooooo..../....ooooo..../.#..ooooo..#./.#.........#./.#.........#./.####...####./.............',
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/>', restart: '<path d="M6 5v14M19 5.5v13L9 12z"/>',
+  end: '<path d="M3 8c4 0 4 3 8 3s4-4 10-4M3 13c4 0 5 3 9 3s4-3 9-3M3 18.5c3 0 4 1.5 7 1.5"/>',
+  sound: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>',
+  record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" fill="currentColor"/>', stop: '<circle cx="12" cy="12" r="8"/><path d="M9 9h6v6H9z" fill="currentColor"/>',
+  save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4.5 20h15"/>', open: '<path d="M3.5 19V5.5H9l2 2.5h9.5v11z"/>', full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
 };
-export const INK = '#1b1238', CREAM = '#fff3d6';
-export function icon(name, col = CREAM, accent = '#ff7a4d') { const p = px(13, 13); ICONS[name].split('/').forEach((r, y) => { for (let x = 0; x < 13; x++) if (r[x] === '#') p.dot(x, y, col); else if (r[x] === 'o') p.dot(x, y, accent); }); return p; }
+const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
+export const clock = v => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
 
-/** Raised pixel plate: ink edge, lit top and right, shaded foot. */
-export function plate(p, x, y, w, h, c, foot = 3) {
-  p.rect(x + 2, y, w - 4, h, INK).rect(x, y + 2, w, h - 4, INK).rect(x + 1, y + 1, w - 2, h - 2, INK);
-  p.rect(x + 2, y + 1, w - 4, h - 2, c.dark).rect(x + 1, y + 2, w - 2, h - 4, c.dark);
-  p.rect(x + 2, y + 1, w - 4, h - 2 - foot, c.main).rect(x + 1, y + 2, w - 2, h - 4 - foot, c.main);
-  p.rect(x + 3, y + 1, w - 5, 1, c.light).rect(x + w - 2, y + 2, 1, Math.max(1, h - 5 - foot), c.light); return p;
-}
-export const RED = { main: '#d93d2b', light: '#ff9a68', dark: '#8f1c3e' }, BLUE = { main: '#245a78', light: '#5fa9a6', dark: '#173a5a' }, SAND = { main: '#fbe3b0', light: '#fffaea', dark: '#d79a6c' };
-/** Give a <button> a painted face. o = {label, z, c, col, shade, w, h, left, art: Px, foot}, sizes in art pixels. */
-export function face(el, o) {
-  const z = o.z || 1, tw = o.label ? textWidth(o.label) * z : 0, aw = o.art ? o.art.w + (o.label ? 7 : 0) : 0, w = o.w || tw + aw + 20, h = o.h || 9 * z + 15, foot = o.foot ?? 3, p = px(w, h);
-  if (o.c) plate(p, 0, 0, w, h, o.c, foot); let x = o.left ?? Math.round((w - tw - aw) / 2); if (o.art) { p.draw(o.art, x, Math.round((h - (o.c ? foot : 0) - o.art.h) / 2)); x += aw; }
-  if (o.label) { const y = Math.round((h - (o.c ? foot : 0) - 7 * z) / 2); if (o.shade) text(p, o.label, x, y + 1, o.shade, z); text(p, o.label, x, y, o.col || CREAM, z); }
-  p.c.style.width = `calc(var(--u) * ${w}px)`; p.c.style.height = `calc(var(--u) * ${h}px)`; p.c.setAttribute('aria-hidden', 'true'); el.replaceChildren(p.c); return p;
-}
-
-/* ------------------------------------------------------------------ the serpent */
-/** o = {head 0..1, colour(u), size(u) 0..1, joins:[u], phase, berry: u|null, alive} */
-const PAD = 13;
-export function serpent(p, o) {
-  const { w, h } = p, pad = PAD, L = w - pad * 2, mid = (h >> 1) + 1, big = h * 0.29, hx = Math.round(pad + clamp(o.head) * L); p.g.clearRect(0, 0, w, h);
-  const wave = x => Math.sin(x * 0.055 - o.phase) * Math.min(1.7, h * 0.07), rad = x => { const u = clamp((x - pad) / L), taper = clamp((x - pad + 2) / 16, 0.12); return (1.5 + o.size(u) * (big - 1.5)) * taper; }, bead = [0.62, 0.86, 1, 1.06, 1.06, 1, 0.84], at = x => bead[((x % 7) + 7) % 7];
-  const joins = new Set((o.joins || []).map(u => Math.round(pad + u * L)));
-  for (let x = w - pad; x > hx; x--) { // what is still to come: its shape, waiting in the dark
-    const u = (x - pad) / L, c = o.colour(u), r = Math.max(0.6, (rad(x) - 0.6) * at(x)), a = Math.round(mid - r), b = Math.round(mid + r), j = joins.has(x), s = ((x % 7) + 7) % 7;
-    p.rect(x, a, 1, b - a + 1, mix(c.main, INK, s === 0 ? 0.76 : 0.58)); if (s > 1 && s < 6) p.rect(x, a, 1, 1, mix(c.light, INK, 0.38)); if (j) p.rect(x, mid - Math.round(rad(x)) - 1, 1, Math.round(rad(x)) * 2 + 3, mix(c.accent, INK, 0.15));
-  }
-  for (let x = pad - 5; x <= hx; x++) { const r = rad(x) * at(x); p.rect(x, Math.round(mid + wave(x) - r) - 1, 1, Math.round(r * 2) + 3, INK); }
-  for (let x = pad - 4; x <= hx; x++) {
-    const c = o.colour(clamp((x - pad) / L)), seg = ((x % 7) + 7) % 7, r = rad(x) * at(x), y = mid + wave(x), a = Math.round(y - r), n = Math.max(1, Math.round(r * 2) + 1), lit = Math.max(1, Math.round(n * 0.26)), belly = n > 4 ? Math.max(1, Math.round(n * 0.3)) : 0;
-    p.rect(x, a, 1, n, seg === 0 ? c.dark : c.main); if (seg !== 0) { p.rect(x, a, 1, lit, seg > 1 ? c.light : mix(c.light, c.main, 0.5)); if (belly) p.rect(x, a + n - belly, 1, belly, seg === 1 ? c.dark : mix(c.dark, c.main, 0.25)); if ((seg === 3 || seg === 4) && n > 9) p.rect(x, a + lit + 1, 1, 2, c.accent); }
-    if (joins.has(x) || joins.has(x - 1)) p.rect(x, a - 1, 1, n + 2, c.accent);
-  }
-  if (o.berry != null) { const bx = Math.round(pad + o.berry * L); p.rect(bx - 1, mid - 3, 4, 6, INK).rect(bx - 2, mid - 2, 6, 4, INK).rect(bx - 1, mid - 2, 4, 4, '#ffd166').rect(bx + 1, mid - 2, 2, 1, '#fffbe0').rect(bx + 1, mid - 5, 1, 2, '#8fd08a'); }
-  const c = o.colour(clamp(o.head)), y = Math.round(mid + wave(hx)), near = o.berry != null && o.berry > o.head && (o.berry - o.head) * L < 26;
-  const X = hx - 4, horn = mix(c.accent, '#fff0c0', 0.35);
-  p.poly([[X - 1, y - 6], [X - 7, y - 11], [X - 5, y - 3]], INK).poly([[X - 2, y - 6], [X - 5, y - 9], [X - 4, y - 4]], horn);
-  p.oval(X + 1, y, 9, 9, INK).oval(X + 10, y + 3, 7, 6, INK).oval(X + 1, y, 8, 8, c.main).oval(X + 10, y + 3, 6, 5, c.main).oval(X, y + 5, 6, 3, c.dark).oval(X + 2, y - 5, 5, 2, c.light).oval(X + 11, y, 4, 1, c.light);
-  p.rect(X + 2, y - 5, 7, 7, INK).rect(X + 3, y - 4, 5, 5, '#fffdf0').rect(X + 5, y - 3, 3, 3, INK).dot(X + 5, y - 3, '#ffffff').rect(X + 13, y + 1, 1, 1, INK);
-  if (near) p.oval(X + 12, y + 6, 4, 2, '#5a1f4a'); else p.rect(X + 6, y + 5, 10, 1, INK).dot(X + 5, y + 4, INK);
-  if (o.alive && !near && Math.sin(o.phase * 0.7) > 0.86) p.rect(X + 16, y + 6, 3, 1, '#ff6a8a').dot(X + 19, y + 5, '#ff6a8a').dot(X + 19, y + 7, '#ff6a8a');
-}
-
-/* ------------------------------------------------------------------ transport bar */
-const PLAIN = { main: '#f08a4b', light: '#ffd08a', dark: '#a33a4e', accent: '#ffe9a8' };
-/** el holds the markup from index.html; act = {toggle, restart, seek(t), map, mute, volume(v), record, save, open, full} */
+/** act = { toggle, restart, end, mute, record, save, open, full, seek(t), volume(v) } */
 export class Transport {
-  constructor(el, player, act, calm) {
-    Object.assign(this, { el, player, act, calm, show: null, hover: null, drag: null, key: '', u: 2 }); this.bar = el.querySelector('#seek'); this.vol = el.querySelector('#volume');
-    this.b = {}; for (const n of ['play', 'restart', 'map', 'mute', 'record', 'save', 'open', 'full']) { const b = this.b[n] = el.querySelector(`#b-${n}`); b.addEventListener('click', e => { act[n === 'play' ? 'toggle' : n](); if (e.detail) b.blur(); }); }
-    for (const n of ['restart', 'map', 'save', 'open', 'full']) face(this.b[n], { art: icon(n), w: 21, h: 21 });
-    const at = e => { const r = this.bar.getBoundingClientRect(), pad = PAD * this.u; return clamp((e.clientX - r.left - pad) / Math.max(1, r.width - pad * 2)); };
-    this.bar.addEventListener('pointermove', e => { this.hover = at(e); if (this.drag != null) this.drag = this.hover; });
+  constructor(el, player, act) {
+    Object.assign(this, { player, hover: null, drag: null, key: '' }); const $ = s => el.querySelector(s); this.bar = $('#seek'); this.vol = $('#volume'); this.time = $('#time'); this.tip = $('#tip'); this.ticks = $('#ticks');
+    this.b = {}; for (const n of ['play', 'restart', 'end', 'mute', 'record', 'save', 'open', 'full']) { const b = this.b[n] = $(`#b-${n}`); b.innerHTML = icon(n === 'mute' ? 'sound' : n); b.addEventListener('click', e => { act[n === 'play' ? 'toggle' : n](); if (e.detail) b.blur(); }); }
+    const at = (box, e) => { const r = box.getBoundingClientRect(); return clamp((e.clientX - r.left) / Math.max(1, r.width)); }, hold = (box, e) => { e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch {} };
+    this.bar.addEventListener('pointermove', e => { this.hover = at(this.bar, e); if (this.drag != null) this.drag = this.hover; });
     this.bar.addEventListener('pointerleave', () => { if (this.drag == null) this.hover = null; });
-    this.bar.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); try { this.bar.setPointerCapture(e.pointerId); } catch {} this.drag = this.hover = at(e); });
+    this.bar.addEventListener('pointerdown', e => { if (e.button) return; hold(this.bar, e); this.drag = this.hover = at(this.bar, e); });
     this.bar.addEventListener('pointerup', e => { if (this.drag == null) return; act.seek(this.drag * player.dur); this.drag = null; if (e.pointerType !== 'mouse') this.hover = null; });
     this.bar.addEventListener('pointercancel', () => { this.drag = this.hover = null; });
-    const pick = e => { const r = this.vol.getBoundingClientRect(), i = 3 * this.u; act.volume(clamp((e.clientX - r.left - i) / (r.width - i * 2))); };
-    this.vol.addEventListener('pointerdown', e => { e.preventDefault(); try { this.vol.setPointerCapture(e.pointerId); } catch {} this.volDrag = true; pick(e); }); this.vol.addEventListener('pointermove', e => { if (this.volDrag) pick(e); }); for (const n of ['pointerup', 'pointercancel']) this.vol.addEventListener(n, () => { this.volDrag = false; });
+    this.vol.addEventListener('pointerdown', e => { hold(this.vol, e); this.volDrag = true; act.volume(at(this.vol, e)); }); this.vol.addEventListener('pointermove', e => { if (this.volDrag) act.volume(at(this.vol, e)); }); for (const n of ['pointerup', 'pointercancel']) this.vol.addEventListener(n, () => { this.volDrag = false; });
   }
-  setShow(show) {
-    this.show = show; this.key = ''; this.sec = -1; this.hover = this.drag = null; const s = show.sections || [], d = show.dur || 1, l = show.loud || [], top = l.reduce((a, b) => Math.max(a, b), 0) || 1, n = l.length || 1;
-    const soft = Float32Array.from({ length: 240 }, (_, i) => { let a = 0, k = 0; for (let j = Math.floor((i - 1.5) / 240 * n); j < (i + 2.5) / 240 * n; j++) if (j >= 0 && j < n) { a += l[j] || 0; k++; } return k ? Math.pow(a / k / top, 0.9) : 0; }), low = Math.min(0.75, Math.min(...soft)); for (let i = 0; i < 240; i++) soft[i] = Math.pow(Math.max(0, (soft[i] - low * 0.8) / (1 - low * 0.8)), 0.85);
-    this.size = u => { const v = clamp(u) * 239, i = Math.floor(v); return lerp(soft[i], soft[Math.min(239, i + 1)], v - i); };
-    const cols = s.map(q => ({ ...PLAIN, ...q.colours })); this.colour = u => { const t = u * d; for (let i = s.length - 1; i > 0; i--) if (s[i].t0 <= t + 1e-6) return cols[i]; return cols[0] || PLAIN; };
-    this.joins = s.slice(1).map(q => q.t0 / d);
-  }
-  resize(u) { this.u = u; const r = this.bar.getBoundingClientRect(), w = Math.max(60, Math.floor(r.width / u)), h = Math.max(20, Math.floor(r.height / u)); if (!this.p || this.p.w !== w || this.p.h !== h) { this.p = px(w, h); this.bar.replaceChildren(this.p.c); } this.key = ''; }
-  sync(st) { // st = {map, recording}
-    const p = this.player, set = (b, name, label) => { if (b._k !== name) { b._k = name; face(b, { art: icon(name), w: 21, h: 21 }); } if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); } };
+  /** turns: the times where one passage gives way to the next. */
+  setSong(turns, dur) { this.key = ''; this.sec = -1; this.hover = this.drag = null; this.ticks.replaceChildren(...turns.map(t => { const i = document.createElement('i'); i.style.left = `${t / dur * 100}%`; return i; })); }
+  sync(st) { // st = { end, recording }
+    const p = this.player, set = (b, name, label) => { if (b._k !== name) { b._k = name; b.innerHTML = icon(name); } if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); } };
     set(this.b.play, p.playing ? 'pause' : 'play', p.playing ? 'Pause (Space)' : p.ended ? 'Play again (Space)' : 'Play (Space)'); set(this.b.mute, p.muted || !p.vol ? 'mute' : 'sound', p.muted ? 'Sound on (X)' : 'Mute (X)'); set(this.b.record, st.recording ? 'stop' : 'record', st.recording ? 'Finish the recording (R)' : 'Record a video from the start (R)');
-    this.b.map.setAttribute('aria-pressed', !!st.map); this.b.record.classList.toggle('on', !!st.recording); this.b.map.classList.toggle('on', !!st.map);
-    const v = p.muted ? 0 : p.vol, k = Math.round(v * 24); if (this.vk !== k) { this.vk = k; const q = px(33, 21); for (let i = 0; i < 9; i++) q.rect(3 + i * 3, 13 - i, 2, 3 + i, i * 24 / 9 < k ? (i > 6 ? '#ff9a68' : CREAM) : '#584a78'); q.c.style.cssText = 'width:100%;height:100%'; this.vol.replaceChildren(q.c); this.vol.setAttribute('aria-valuenow', Math.round(v * 100)); }
+    this.b.end.setAttribute('aria-pressed', !!st.end); this.b.record.classList.toggle('on', !!st.recording); this.b.end.classList.toggle('on', !!st.end);
+    const v = p.muted ? 0 : p.vol; this.vol.style.setProperty('--v', v); this.vol.setAttribute('aria-valuenow', Math.round(v * 100));
   }
   paint(t) {
-    if (!this.show || !this.p) return; const d = this.player.dur || 1, u = this.drag ?? t / d, phase = this.calm() ? 0 : Math.floor(performance.now() / 110) * 0.33, W = this.p.w, key = `${Math.round(u * (W - PAD * 2))}|${phase}|${this.hover == null ? '' : Math.round(this.hover * W)}`; if (key === this.key) return; this.key = key;
-    serpent(this.p, { head: u, colour: this.colour, size: this.size, joins: this.joins, phase, berry: this.drag == null ? this.hover : null, alive: true });
-    const s = Math.floor(t); if (s !== this.sec) { this.sec = s; const f = v => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`; this.bar.setAttribute('aria-valuemax', Math.round(d)); this.bar.setAttribute('aria-valuenow', s); this.bar.setAttribute('aria-valuetext', `${f(t)} of ${f(d)}`); }
+    const d = this.player.dur || 1, u = this.drag ?? clamp(t / d), key = `${u.toFixed(4)}|${this.hover}`; if (key === this.key) return; this.key = key; this.bar.style.setProperty('--p', u);
+    this.tip.hidden = this.hover == null; if (this.hover != null) { this.tip.style.left = `${this.hover * 100}%`; this.tip.textContent = clock(this.hover * d); }
+    const s = Math.floor(u * d); if (s !== this.sec) { this.sec = s; this.time.textContent = `${clock(s)} / ${clock(d)}`; this.bar.setAttribute('aria-valuemax', Math.round(d)); this.bar.setAttribute('aria-valuenow', s); this.bar.setAttribute('aria-valuetext', `${clock(s)} of ${clock(d)}`); }
   }
 }
