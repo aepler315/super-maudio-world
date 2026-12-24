@@ -8,9 +8,8 @@ const js = async (entry, define = {}) => (await build({ ...base, entryPoints: [a
 const inline = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 
 const worker = await js('src/app/worker.js');
-const painter = await js('src/render/painter-worker.js');
-const main = await js('src/app/main.js', { __DIST__: 'true', __WORKER__: JSON.stringify(worker), __PAINTER__: JSON.stringify(painter), 'import.meta.url': '""' });
-const css = (await build({ ...base, format: undefined, entryPoints: [at('src/app/style.css')] })).outputFiles[0].text;
+const main = await js('src/app/main.js', { __DIST__: 'true', __WORKER__: JSON.stringify(worker), 'import.meta.url': '""' });
+const css = (await build({ ...base, format: undefined, loader: { '.jpg': 'dataurl' }, entryPoints: [at('src/app/style.css')] })).outputFiles[0].text;
 
 let html = fs.readFileSync(at('index.html'), 'utf8');
 const swap = (from, to) => { if (!html.includes(from)) throw new Error(`index.html no longer contains ${from}`); html = html.replace(from, () => to); };
